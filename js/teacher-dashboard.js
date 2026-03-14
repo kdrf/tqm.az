@@ -461,7 +461,7 @@ async function loadTeacherStudentList(searchQuery = '') {
               </div>
             </div>
 
-            <a href="#neticeler" class="btn-outline" style="display:block; width:100%; padding:10px; background:#f8fafc; border:1px solid #e5e7eb; border-radius:10px; text-align:center; font-size:14px; font-weight:600; color:#475569; text-decoration:none;">Analizə Bax</a>
+            <a href="#teacher-student-detail:${s.sessions[0]?.id || ''}" class="btn-outline" style="display:block; width:100%; padding:10px; background:#f8fafc; border:1px solid #e5e7eb; border-radius:10px; text-align:center; font-size:14px; font-weight:600; color:#475569; text-decoration:none;">Analizə Bax</a>
         </div>
         `;
     }).join('');
@@ -748,10 +748,194 @@ window.deleteTeacherTest = async function(testId) {
         .eq('id', testId);
 
     if (error) {
-        showToast('Test silin\u0259rk\u0259n x\u0259ta: ' + error.message, 'error');
-    } else {
         showToast('Test u\u011furla silindi.', 'success');
         if (typeof loadTeacherDashboard === 'function') loadTeacherDashboard();
         if (typeof loadTeacherTests === 'function') loadTeacherTests();
+    }
+};
+
+// --- Teacher Student Detail Analysis ---
+window.loadTeacherStudentDetail = async function(sessionId) {
+    if (!sessionId || !window.currentProfile) return;
+    
+    const container = document.getElementById('teacher-analysis-view');
+    if (!container) return;
+
+    // Loading State
+    container.innerHTML = `<div style="text-align:center; padding:100px; color:#64748b;"><span class="spinner" style="display:inline-block; width:30px; height:30px; border:3px solid #e2e8f0; border-top-color:#2563eb; border-radius:50%; animation:spin 0.8s linear infinite; margin-bottom:20px;"></span><div>Analiz çəkilir...</div></div>`;
+
+    try {
+        // 1. Fetch Session & Test Data
+        const { data: session, error: sessErr } = await supabaseClient
+            .from('exam_sessions')
+            .select('*, tests(*)')
+            .eq('id', sessionId)
+            .single();
+
+        if (sessErr || !session) throw new Error("Sessiya tapılmadı və ya xəta baş verdi.");
+
+        // Fetch student profile directly so we don't depend on grade issues 
+        const { data: studentProfile } = await supabaseClient
+            .from('profiles')
+            .select('full_name, user_metadata')
+            .eq('id', session.student_id)
+            .single();
+            
+        const studentName = studentProfile?.full_name || 'Naməlum Şagird';
+        const studentGrade = studentProfile?.user_metadata?.grade ? studentProfile.user_metadata.grade + '-cı Sinif' : '';
+
+        // 2. Fetch Answers & Questions
+        const { data: answers, error: ansErr } = await supabaseClient
+            .from('student_answers')
+            .select('*, questions(*)')
+            .eq('session_id', sessionId);
+
+        if (ansErr) throw new Error("Cavablar tapılmadı.");
+
+        // 3. Calculate Stats
+        const testTitle = session.tests?.title || 'İmtahan';
+        const testSubject = session.tests?.subject || '';
+        const score = session.score || 0;
+        
+        let correctCount = 0;
+        let totalSeconds = 0;
+        let minTime = Infinity, maxTime = -Infinity, fastAns = 0, slowAns = 0, minIdx = 0, maxIdx = 0;
+        const totalQ = answers ? answers.length : 0;
+        
+        if (answers && answers.length > 0) {
+            answers.forEach((ans, idx) => {
+                if (ans.is_correct) correctCount++;
+                const t = ans.time_spent_seconds || 0;
+                totalSeconds += t;
+                if (t < 20) fastAns++;
+                else if (t > 60) slowAns++;
+                if (t > 0 && t < minTime) { minTime = t; minIdx = idx + 1; }
+                if (t > maxTime) { maxTime = t; maxIdx = idx + 1; }
+            });
+        }
+        
+        if (minTime === Infinity) minTime = 0;
+        if (maxTime === -Infinity) maxTime = 0;
+        if (totalSeconds === 0 && session.started_at && session.finished_at) {
+            totalSeconds = Math.round((new Date(session.finished_at) - new Date(session.started_at)) / 1000);
+        }
+
+        const formatDuration = (s) => s < 60 ? `${s} san` : `${Math.floor(s/60)} dəq ${s%60} san`;
+        const avgSecs = totalQ ? Math.round(totalSeconds / totalQ) : 0;
+        const fastPct = totalQ ? Math.round((fastAns / totalQ) * 100) : 0;
+        const slowPct = totalQ ? Math.round((slowAns / totalQ) * 100) : 0;
+        const normalPct = 100 - fastPct - slowPct;
+
+        // 4. Render Layout
+        container.innerHTML = `
+        <div class="analysis-summary-card" style="background:white; border-radius:20px; padding:32px; margin-bottom:24px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05); border:1px solid #f1f5f9;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:24px;">
+                <div>
+                    <h2 style="font-size:24px; font-weight:800; color:#0f172a; margin:0 0 8px 0; letter-spacing:-0.02em;">${studentName} - ${testTitle}</h2>
+                    <p style="color:#64748b; font-size:15px; margin:0; display:flex; gap:12px;">
+                        <span>${sgDate(session.started_at)}</span>
+                        ${testSubject ? `<span>• ${testSubject}</span>` : ''}
+                        ${studentGrade ? `<span>• ${studentGrade}</span>` : ''}
+                    </p>
+                </div>
+                
+                <div style="display:flex; gap:16px;">
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; padding:16px 24px; border-radius:16px; min-width:120px; text-align:center;">
+                        <div style="font-size:12px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px;">Nəticə</div>
+                        <div style="font-size:32px; font-weight:800; color:${score >= 50 ? '#2563eb' : '#ef4444'}; line-height:1;">${score}%</div>
+                    </div>
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; padding:16px 24px; border-radius:16px; min-width:120px; text-align:center;">
+                        <div style="font-size:12px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px;">Vaxt</div>
+                        <div style="font-size:24px; font-weight:700; color:#0f172a; line-height:1.2;">${formatDuration(totalSeconds)}</div>
+                    </div>
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; padding:16px 24px; border-radius:16px; min-width:120px; text-align:center;">
+                        <div style="font-size:12px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px;">Düzgün</div>
+                        <div style="font-size:24px; font-weight:700; color:#10b981; line-height:1.2;">${correctCount} / ${totalQ}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid-2" style="gap:24px; margin-bottom:32px;">
+            <!-- Time Management -->
+            <div style="background:white; padding:24px; border-radius:20px; border:1px solid #f1f5f9; box-shadow:0 4px 6px -1px rgba(0,0,0,0.02);">
+                <div style="font-size:16px; font-weight:700; color:#0f172a; margin-bottom:16px; display:flex; align-items:center; gap:8px;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    Vaxt İdarəetməsi
+                </div>
+                <div style="font-size:14px; color:#64748b; line-height:1.6; margin-bottom:20px;">
+                    <div style="margin-bottom:8px; display:flex; justify-content:space-between;"><span>• Orta sual vaxtı:</span> <b style="color:#1e293b">${avgSecs} san</b></div>
+                    <div style="margin-bottom:8px; display:flex; justify-content:space-between;"><span>• Ən sürətli cavab:</span> <b style="color:#1e293b">${minTime} san ${minIdx ? '(Sual '+minIdx+')' : ''}</b></div>
+                    <div style="display:flex; justify-content:space-between;"><span>• Ən yavaş cavab:</span> <b style="color:#1e293b">${maxTime} san ${maxIdx ? '(Sual '+maxIdx+')' : ''}</b></div>
+                </div>
+                <div style="display:flex; height:12px; border-radius:6px; overflow:hidden; margin-bottom:12px;">
+                    <div style="width:${fastPct}%; background:#10b981;"></div>
+                    <div style="width:${normalPct}%; background:#3b82f6;"></div>
+                    <div style="width:${slowPct}%; background:#f59e0b;"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.02em;">
+                    <div style="color:#10b981;">Sürətli</div>
+                    <div style="color:#3b82f6;">Normal</div>
+                    <div style="color:#f59e0b;">Yavaş</div>
+                </div>
+            </div>
+            
+            <!-- Quick Insights Box -->
+            <div style="background:#f8fafc; padding:24px; border-radius:20px; border:1px solid #e2e8f0;">
+                <h3 style="font-size:15px; font-weight:700; color:#0f172a; margin-bottom:12px;">Sürətli Təhlil</h3>
+                <p style="font-size:14px; color:#475569; line-height:1.6; margin-bottom:16px;">
+                    Şagird bu sınaqda ümumi ${score}% nəticə toplayıb və sualların ${correctCount} ədədini doğru cavablandırıb. 
+                    ${slowAns > totalQ/3 ? 'Bəzi sualların cavablandırılmasında yavaşlama müşahidə olunur.' : ''}
+                    ${fastAns > totalQ/2 && score < 50 ? 'Cavablar çox sürətli və düşünülmədən verilib.' : ''}
+                </p>
+                <div style="font-size:13px; font-weight:500; color:#2563eb; background:#eff6ff; padding:12px; border-radius:8px; border-left:3px solid #3b82f6;">
+                    Bu təhlil xüsusi olaraq müəllim izlənməsi üçün hazırlanmışdır.
+                </div>
+            </div>
+        </div>
+
+        <h3 style="margin-bottom:20px; color:#0f172a; font-size:20px; font-weight:800;">Sual Analizi</h3>
+        <div id="teacher-review-questions-list">
+            ${answers && answers.length > 0 ? answers.map((ans, i) => {
+                const q = ans.questions || {};
+                let opts = [];
+                try { opts = typeof q.options === 'string' ? JSON.parse(q.options) : q.options || []; } catch(e){}
+                
+                const isCorr = ans.is_correct;
+                const timeStr = ans.time_spent_seconds ? `${ans.time_spent_seconds} san` : '-';
+                const ansIdx = ans.selected_index;
+                const corrIdx = q.correct_index;
+
+                return `
+                <div class="review-card ${isCorr ? 'correct' : 'wrong'}" style="background:white; border:1px solid ${isCorr ? '#bbf7d0' : '#fecaca'}; border-left:4px solid ${isCorr ? '#22c55e' : '#ef4444'}; border-radius:12px; padding:20px; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:16px;">
+                        <span style="font-size:14px; font-weight:700; color:#0f172a;">Sual ${i+1}</span>
+                        <div style="display:flex; gap:8px;">
+                            <span style="font-size:11px; font-weight:600; background:#f1f5f9; color:#475569; padding:4px 8px; border-radius:6px;">🕒 ${timeStr}</span>
+                            <span style="font-size:11px; font-weight:700; background:${isCorr ? '#dcfce7' : '#fee2e2'}; color:${isCorr ? '#166534' : '#991b1b'}; padding:4px 8px; border-radius:6px;">${isCorr ? 'DÜZGÜN' : 'SƏHV'}</span>
+                        </div>
+                    </div>
+                    <div style="font-size:15px; color:#334155; margin-bottom:16px; line-height:1.5;">${q.question_text || 'Sual mətni tapılmadı'}</div>
+                    <div style="display:flex; flex-direction:column; gap:8px;">
+                        ${opts.map((opt, oIdx) => {
+                            let bg = '#f8fafc', border = '#e2e8f0', color = '#475569', fw = '400';
+                            if (ansIdx === oIdx && !isCorr) { bg = '#fef2f2'; border = '#f87171'; color = '#991b1b'; fw = '600'; }
+                            if (corrIdx === oIdx) { bg = '#ecfdf5'; border = '#34d399'; color = '#065f46'; fw = '700'; }
+                            return `<div style="padding:10px 16px; border-radius:8px; border:1px solid ${border}; background:${bg}; color:${color}; font-size:14px; font-weight:${fw};">
+                                ${String.fromCharCode(65+oIdx)}) ${opt}
+                                ${ansIdx === oIdx ? ' <span style="font-size:12px; margin-left:8px;">(Seçilib)</span>' : ''}
+                                ${corrIdx === oIdx && !isCorr ? ' <span style="font-size:12px; margin-left:8px;">(Doğru)</span>' : ''}
+                            </div>`;
+                        }).join('')}
+                    </div>
+                </div>
+                `;
+            }).join('') : '<div style="padding:20px; color:#64748b;">Cavablar tapılmadı.</div>'}
+        </div>
+        `;
+
+    } catch (e) {
+        console.error("Detail load error:", e);
+        container.innerHTML = `<div style="text-align:center; padding:100px; color:#ef4444;"><div style="font-size:40px; margin-bottom:16px;">⚠️</div>Məlumat yüklənərkən xəta baş verdi: ${e.message}</div>`;
     }
 };

@@ -32,12 +32,14 @@
         // ── STEP 2: Authentication & Role Guards ──
         const teacherRoutes = [
             'neticeler', 'teacher-create-test', 'teacher-active-tests',
-            'teacher-profile', 'teacher-topics-detail', 'teacher-student-list'
+            'teacher-profile', 'teacher-topics-detail', 'teacher-student-list',
+            'teacher-student-detail'
         ];
         const studentRoutes = [
             'student-dashboard', 'student-generate', 'student-results',
             'student-profile', 'student-exam-room', 'student-completion-details',
-            'student-library', 'student-result-detail-buraxilis', 'student-result-detail-blok'
+            'student-library', 'student-result-detail-buraxilis', 'student-result-detail-blok',
+            'student-exam-analysis'
         ];
         const isTeacherRoute = teacherRoutes.includes(primaryId);
         const isStudentRoute = studentRoutes.includes(primaryId);
@@ -104,6 +106,12 @@
         if (primaryId === 'teacher-student-list') {
             if (typeof loadTeacherStudentList === 'function') loadTeacherStudentList();
         }
+        if (primaryId === 'teacher-student-detail') {
+            // Check if there's an ID like #teacher-student-detail:sess_id
+            if (subAction && typeof loadTeacherStudentDetail === 'function') {
+                loadTeacherStudentDetail(subAction);
+            }
+        }
         if (primaryId === 'student-dashboard') {
             if (typeof loadStudentDashboard === 'function') loadStudentDashboard();
             if (typeof loadPublicTests === 'function') loadPublicTests();
@@ -144,6 +152,9 @@
                 return;
             }
             if (typeof initExamRoom === 'function') initExamRoom();
+        }
+        if (primaryId === 'student-exam-analysis') {
+            if (typeof initExamAnalysis === 'function') initExamAnalysis();
         }
         if (primaryId === 'login' || primaryId === 'signup') {
             if (typeof window.randomizeAuthQuotes === 'function') {

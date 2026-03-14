@@ -233,6 +233,7 @@ async function finishExam() {
     container.innerHTML = `<div class="generating-state visible"><span class="spinner"></span> Nəticələr hesablanır...</div>`;
     
     let correctCount = 0;
+    let answeredCount = 0;
     const answerInserts = [];
 
     // Calculate score
@@ -243,6 +244,7 @@ async function finishExam() {
 
         // Only insert if the user actually clicked an option
         if (selected !== undefined) {
+            answeredCount++;
             answerInserts.push({
                 session_id: window.currentActiveSession.id,
                 question_id: q.id,
@@ -253,12 +255,18 @@ async function finishExam() {
         }
     }
 
-    let finalScore = examQuestions.length > 0 ? Math.round((correctCount / examQuestions.length) * 100) : 0;
+    const totalQuestions = examQuestions.length;
+    const wrongCount = answeredCount - correctCount;
+    const unansweredCount = totalQuestions - answeredCount;
+    let finalScore = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
 
     // Submit answers
     if (answerInserts.length > 0) {
         await supabaseClient.from('student_answers').insert(answerInserts);
     }
+
+    const sessionId = window.currentActiveSession.id;
+    const testTitle = window.currentActiveTest?.title || 'İmtahan';
 
     // Update Session
     await supabaseClient.from('exam_sessions')
@@ -267,16 +275,27 @@ async function finishExam() {
             status: 'completed',
             finished_at: new Date().toISOString()
         })
-        .eq('id', window.currentActiveSession.id);
+        .eq('id', sessionId);
 
     if (typeof showToast === 'function') showToast('İmtahan bitdi! Nəticələr saxlanıldı.', 'success');
     
+    // Store result summary for exam analysis page
+    window.lastExamResult = {
+        score: finalScore,
+        correct: correctCount,
+        wrong: wrongCount,
+        unanswered: unansweredCount,
+        total: totalQuestions,
+        sessionId: sessionId,
+        testTitle: testTitle
+    };
+
     // Cleanup
     window.currentActiveTest = null;
     window.currentActiveSession = null;
     
-    // Redirect to results
-    window.location.hash = 'student-results';
+    // Redirect to post-exam analysis screen
+    window.location.hash = 'student-exam-analysis';
 }
 
 // Hook into the router to initialize the exam when navigating to #student-exam-room

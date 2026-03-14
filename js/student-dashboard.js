@@ -798,6 +798,85 @@ window.filterAnalysis = function(type) {
     }
 };
 
+// --- Exam Analysis Page Initializer ---
+window.initExamAnalysis = function() {
+    const loadingEl = document.getElementById('exam-analysis-loading');
+    const contentEl = document.getElementById('exam-analysis-content');
+    if (!loadingEl || !contentEl) return;
+
+    loadingEl.style.display = 'block';
+    contentEl.style.display = 'none';
+
+    const r = window.lastExamResult;
+    if (!r) { window.location.hash = 'student-dashboard'; return; }
+
+    const el = id => document.getElementById(id);
+    const score     = r.score || 0;
+    const correct   = r.correct || 0;
+    const wrong     = r.wrong || 0;
+    const total     = r.total || 0;
+    const sessionId = r.sessionId || '';
+
+    // Color scheme
+    const scoreColor = score >= 80 ? '#16a34a' : (score >= 50 ? '#f59e0b' : '#ef4444');
+    const scoreBg    = score >= 80
+        ? 'linear-gradient(90deg,#16a34a,#22c55e)'
+        : (score >= 50 ? 'linear-gradient(90deg,#f59e0b,#fbbf24)' : 'linear-gradient(90deg,#ef4444,#f87171)');
+
+    // Score hero
+    if (el('ea-score-emoji')) el('ea-score-emoji').textContent = score >= 80 ? '🏆' : (score >= 50 ? '📈' : '💪');
+    if (el('ea-test-title')) el('ea-test-title').textContent = r.testTitle || 'Test';
+    if (el('ea-score-val'))  { el('ea-score-val').textContent = score; el('ea-score-val').style.color = scoreColor; }
+    if (el('ea-score-label')) {
+        el('ea-score-label').textContent = score >= 80 ? 'Əla nəticə!' : (score >= 50 ? 'Orta nəticə' : 'Yaxşılaşmaq olar');
+        el('ea-score-label').style.color = scoreColor;
+    }
+
+    // Stats
+    if (el('ea-total'))   el('ea-total').textContent   = total;
+    if (el('ea-correct')) el('ea-correct').textContent = correct;
+    if (el('ea-wrong'))   el('ea-wrong').textContent   = wrong;
+
+    // Progress bar
+    if (el('ea-score-fraction')) el('ea-score-fraction').textContent = `${correct} / ${total}`;
+    if (el('ea-score-bar')) {
+        el('ea-score-bar').style.background = scoreBg;
+        setTimeout(() => { el('ea-score-bar').style.width = score + '%'; }, 120);
+    }
+
+    // AI motivational message
+    let aiEmoji, aiTitle, aiMessage, aiBg, aiBorder, aiTitleColor, aiMsgColor;
+    if (score >= 80) {
+        aiEmoji = '🌟'; aiBg = '#f0fdf4'; aiBorder = '#16a34a'; aiTitleColor = '#14532d'; aiMsgColor = '#166534';
+        aiTitle   = 'Əla nəticə! Sən çox yaxşı işlədin!';
+        aiMessage = `${score}% — bu həqiqətən görkəmli bir nəticədir! Mövzuları dərindən mənimsəmisən, bu sürəti qoru. Gündən-günə daha da güclənirsən — uğurun açarı məhz bu cür ardıcıllıqdır. 💪`;
+    } else if (score >= 50) {
+        aiEmoji = '📘'; aiBg = '#fffbeb'; aiBorder = '#f59e0b'; aiTitleColor = '#78350f'; aiMsgColor = '#92400e';
+        aiTitle   = 'Yaxşı başlanğıc — davam et!';
+        aiMessage = `${score}% — orta bir nəticədir, amma bu inkişafın başlanğıcıdır. Səhv etdiyin suallara diqqətlə bax, hansı mövzularda boşluğun olduğunu müəyyən et. Hər addımda bir az daha irəliləyirsən! 🎯`;
+    } else {
+        aiEmoji = '🚀'; aiBg = '#eff6ff'; aiBorder = '#2563eb'; aiTitleColor = '#1e3a8a'; aiMsgColor = '#1e40af';
+        aiTitle   = 'Narahat olma — bu bir başlanğıcdır!';
+        aiMessage = `${score}% — bu dəfə çətin oldu, lakin hər sınaq sənə bir şey öyrədir. Əsas anlayışları yenidən nəzərdən keçir, əvvəlcədən baxdığın suallara qayıt. Uğur sadəcə davam etməkdir — sən bacararsan! 💙`;
+    }
+
+    const aiBlock = el('ea-ai-block');
+    if (aiBlock) { aiBlock.style.background = aiBg; aiBlock.style.borderLeftColor = aiBorder; }
+    if (el('ea-ai-emoji'))   el('ea-ai-emoji').textContent = aiEmoji;
+    if (el('ea-ai-title'))   { el('ea-ai-title').textContent = aiTitle; el('ea-ai-title').style.color = aiTitleColor; }
+    if (el('ea-ai-message')) { el('ea-ai-message').textContent = aiMessage; el('ea-ai-message').style.color = aiMsgColor; }
+
+    // Wire up detail button
+    const detailBtn = el('ea-btn-detailed');
+    if (detailBtn) {
+        detailBtn.onclick = function() {
+            window.location.hash = sessionId ? `#student-results:detail:${sessionId}` : '#student-results';
+        };
+    }
+
+    setTimeout(() => { loadingEl.style.display = 'none'; contentEl.style.display = 'block'; }, 350);
+};
+
 // --- selectChip: Toggle difficulty chips in student-generate view ---
 window.selectChip = function(el, groupName) {
     // Remove active state from all chips in this group
