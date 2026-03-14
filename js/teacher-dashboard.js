@@ -23,25 +23,21 @@ async function loadTeacherDashboard() {
   const nameEl = document.getElementById('welcome-name');
   if (nameEl) nameEl.textContent = profile.full_name?.split(' ')[0] || 'Müəllim';
 
-  // Load active sessions history for the teacher's tests
-  const { data: teacherTests, error: testErr } = await supabaseClient
+  // Get active test count
+  const { count, error: countErr } = await supabaseClient
     .from('tests')
-    .select('id, title')
+    .select('id', { count: 'exact', head: true })
     .eq('teacher_id', profile.id);
 
-  if (testErr || !teacherTests || teacherTests.length === 0) {
-      if (document.getElementById('stat-active-tests')) document.getElementById('stat-active-tests').textContent = '0';
-      if (document.getElementById('stat-student-count')) document.getElementById('stat-student-count').textContent = '0';
-      return showEmptyTeacherResults();
+  if (document.getElementById('stat-active-tests')) {
+      document.getElementById('stat-active-tests').textContent = count || 0;
   }
-  
-  const testIds = teacherTests.map(t => t.id);
-  if (document.getElementById('stat-active-tests')) document.getElementById('stat-active-tests').textContent = testIds.length;
 
+  // Use !inner join to fetch all relevant sessions for this teacher's tests via cross-table filtering
   const { data: sessions, error: sessErr } = await supabaseClient
     .from('exam_sessions')
-    .select('*, tests(title), profiles(full_name)')
-    .in('test_id', testIds)
+    .select('id, test_id, student_id, score, status, started_at, finished_at, tests!inner(title), profiles(full_name)')
+    .eq('tests.teacher_id', profile.id)
     .order('started_at', { ascending: false });
 
   if (sessErr || !sessions || sessions.length === 0) {
@@ -236,18 +232,11 @@ async function loadTeacherResults() {
   const tbody = document.getElementById('teacher-results-tbody');
   
   if (!window.currentProfile) return;
-  const { data: tests } = await supabaseClient.from('tests').select('id').eq('teacher_id', window.currentProfile.id);
   
-  if (!tests || tests.length === 0) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:40px; color:#94a3b8;">Hələ testiniz yoxdur.</td></tr>`;
-      return;
-  }
-  
-  const testIds = tests.map(t => t.id);
   const { data: sessions, error } = await supabaseClient
     .from('exam_sessions')
-    .select('*, tests(title, subject), profiles(full_name, grade)')
-    .in('test_id', testIds)
+    .select('id, test_id, student_id, score, status, started_at, finished_at, tests!inner(title, subject), profiles(full_name)')
+    .eq('tests.teacher_id', window.currentProfile.id)
     .order('started_at', { ascending: false })
     .limit(20);
 
@@ -260,7 +249,7 @@ async function loadTeacherResults() {
 
   tbody.innerHTML = sessions.map(s => {
       const studentName = s.profiles?.full_name || 'Naməlum Şagird';
-      const grade = s.profiles?.grade || '-';
+      const grade = '-'; // Grade doesn't exist on profiles
       const testName = s.tests?.title || '-';
       const subject = s.tests?.subject || '-';
       const score = s.score != null ? s.score + '%' : 'Bitməyib';
@@ -332,25 +321,11 @@ async function loadTeacherStudentList(searchQuery = '') {
     // Show loading state
     grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:#94a3b8;"><span class="spinner" style="display:inline-block; width:24px; height:24px; border:3px solid #e2e8f0; border-top-color:#2563eb; border-radius:50%; animation:spin 0.8s linear infinite; vertical-align:middle; margin-right:10px;"></span> Şagirdlər yüklənir...</div>`;
 
-    // 1. Get teacher's tests
-    const { data: teacherTests } = await supabaseClient
-        .from('tests')
-        .select('id')
-        .eq('teacher_id', window.currentProfile.id);
-
-    if (!teacherTests || teacherTests.length === 0) {
-        updateStudentStats({ total: 0, avg: 0, activeWeek: 0 });
-        grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:#94a3b8;">Hələ heç bir imtahan yaratmamısınız.</div>`;
-        return;
-    }
-
-    const testIds = teacherTests.map(t => t.id);
-
-    // 2. Fetch all sessions for these tests
+    // Fetch all sessions for tests owned by this teacher
     const { data: sessions, error } = await supabaseClient
         .from('exam_sessions')
-        .select('*, profiles(full_name, grade)')
-        .in('test_id', testIds)
+        .select('id, test_id, student_id, score, status, started_at, finished_at, tests!inner(id), profiles(full_name)')
+        .eq('tests.teacher_id', window.currentProfile.id)
         .order('started_at', { ascending: false });
 
     if (error || !sessions || sessions.length === 0) {
@@ -370,7 +345,7 @@ async function loadTeacherStudentList(searchQuery = '') {
             studentMap[sid] = {
                 id: sid,
                 name: s.profiles?.full_name || 'Naməlum Şagird',
-                grade: s.profiles?.grade || '-',
+                grade: '-', // Removing grade as it's not in DB
                 sessions: [],
                 lastActive: new Date(s.started_at),
                 totalScore: 0,
