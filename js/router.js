@@ -4,13 +4,16 @@
 
     // Core Navigation
     window.navigateTo = function (hash) {
-        window.location.hash = hash;
+        history.pushState({ view: hash }, '', window.location.pathname);
+        sessionStorage.setItem('currentView', hash);
+        showView(hash);
     };
 
     // Redirect without adding to browser history (avoids hashchange loop)
     function redirectTo(targetHash, msg, type) {
         if (typeof showToast === 'function' && msg) showToast(msg, type || 'warning');
-        history.replaceState(null, '', '#' + targetHash);
+        history.replaceState({ view: targetHash }, '', window.location.pathname);
+        sessionStorage.setItem('currentView', targetHash);
         showView(targetHash);
     }
 
@@ -165,12 +168,33 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    async function handleHash() {
-        const hash = window.location.hash.substring(1);
+    async function handleHash(isLoad = false) {
+        let hash = window.location.hash.substring(1);
+        
+        if (hash) {
+            history.replaceState({ view: hash }, '', window.location.pathname);
+        } else if (isLoad) {
+            hash = sessionStorage.getItem('currentView') || 'landing';
+            history.replaceState({ view: hash }, '', window.location.pathname);
+        } else {
+            hash = sessionStorage.getItem('currentView') || 'landing';
+            history.replaceState({ view: hash }, '', window.location.pathname);
+        }
+
+        sessionStorage.setItem('currentView', hash);
         await showView(hash);
     }
 
-    window.addEventListener('load', () => { handleHash(); });
-    window.addEventListener('hashchange', handleHash);
+    window.addEventListener('load', () => { handleHash(true); });
+    window.addEventListener('hashchange', () => { handleHash(false); });
+    
+    window.addEventListener('popstate', (e) => {
+        if (e.state && e.state.view) {
+            sessionStorage.setItem('currentView', e.state.view);
+            showView(e.state.view);
+        } else {
+            handleHash(true);
+        }
+    });
 
 })();

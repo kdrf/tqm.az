@@ -7,10 +7,10 @@ async function checkUserSession() {
         window.currentProfile = profile ? { ...profile, ...(window.currentUser.user_metadata || {}) } : null;
         
         if (window.currentProfile) {
-            const h = window.location.hash;
-            // Only redirect if there's no hash or if we're on a public "entry" page
-            const entryPages = ['', '#', '#login', '#signup', '#landing'];
-            if (entryPages.includes(h)) {
+            let currentView = sessionStorage.getItem('currentView') || window.location.hash.substring(1) || '';
+            const entryPages = ['', 'login', 'signup', 'landing'];
+            
+            if (entryPages.includes(currentView)) {
                 window.location.hash = window.currentProfile.role === 'teacher' ? '#neticeler' : '#student-dashboard';
             }
         }
